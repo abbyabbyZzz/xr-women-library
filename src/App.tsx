@@ -6,7 +6,7 @@ import RelatedResearch from './components/RelatedResearch';
 import VirtualLocation from './components/VirtualLocation';
 import ResearchField, { useReducedMotionPreference } from './components/ResearchField';
 import useHomeScroll from './components/useHomeScroll';
-import { categoryOptions, findPapers, paperCategories, paperKeywords, type Paper, type SortOrder } from './data/catalogue';
+import { categoryOptions, findPapers, normalize, paperCategories, paperKeywords, paperTags, tagOptions, type Paper, type SortOrder } from './data/catalogue';
 import { LibraryProvider, useLibrary } from './data/library';
 import { verifiedFrameUrl, virtualLibrary } from './data/locations';
 
@@ -82,37 +82,107 @@ function LibraryState({ error, retry }: { error?: string | null; retry?: () => v
   </div>;
 }
 
+function FilterOptions({ options, selected, onToggle }: {
+  options: { name: string; count: number }[];
+  selected: string[];
+  onToggle: (name: string) => void;
+}) {
+  return <div className="filter-options">{options.map(({ name, count }) => {
+    const checked = selected.includes(name);
+    return <label key={name} className={checked ? 'selected' : undefined}>
+      <input type="checkbox" checked={checked} onChange={() => onToggle(name)} />
+      <span className="checkbox-visual" aria-hidden="true">{checked ? <Check size={12} strokeWidth={2.5} /> : null}</span>
+      <span className="filter-option-name">{name}</span><span className="topic-count">{count}</span>
+    </label>;
+  })}</div>;
+}
+
 function Catalogue() {
   const [params, setParams] = useSearchParams();
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [tagQuery, setTagQuery] = useState('');
   const { papers, loading, error, retry, meta } = useLibrary();
   const categories = categoryOptions(papers);
+  const tags = tagOptions(papers);
+  const tagNames = new Map(tags.map(({ name }) => [normalize(name), name]));
   const query = params.get('q') ?? '';
   const selected = [...new Set(params.getAll('category'))].filter(name => categories.some(category => category.name === name));
+  const selectedTagNames = new Map<string, string>();
+  for (const name of params.getAll('tag')) {
+    const key = normalize(name);
+    if (key) selectedTagNames.set(key, tagNames.get(key) ?? name.trim());
+  }
+  const selectedTags = [...selectedTagNames.values()];
+  const selectionCount = selected.length + selectedTags.length;
+  const hasFilters = Boolean(query || selectionCount);
   const sort: SortOrder = params.get('sort') === 'oldest' ? 'oldest' : 'newest';
-  const results = findPapers(papers, query, selected, sort);
+  const results = findPapers(papers, query, selected, sort, selectedTags);
+  const categoryCounts = new Map(categoryOptions(findPapers(papers, query, [], sort, selectedTags)).map(({ name, count }) => [normalize(name), count]));
+  const tagCounts = new Map(tagOptions(results).map(({ name, count }) => [normalize(name), count]));
+  const tagSearch = normalize(tagQuery);
+  const visibleTags = tags.filter(({ name }) => normalize(name).includes(tagSearch));
   const returnTo = `/papers${params.size ? `?${params.toString()}` : ''}`;
   function updateQuery(value: string) {
     setParams(previous => { const next = new URLSearchParams(previous); value ? next.set('q', value) : next.delete('q'); return next; }, { replace: true });
   }
-  function toggleCategory(name: string) {
-    setParams(previous => { const next = new URLSearchParams(previous); const current = next.getAll('category'); next.delete('category'); const values = current.includes(name) ? current.filter(value => value !== name) : [...current, name]; values.forEach(value => next.append('category', value)); return next; });
+  function toggleFilter(type: 'category' | 'tag', name: string) {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      const current = next.getAll(type);
+      const matches = (value: string) => type === 'tag' ? normalize(value) === normalize(name) : value === name;
+      const values = current.some(matches) ? current.filter(value => !matches(value)) : [...current, name];
+      next.delete(type);
+      values.forEach(value => next.append(type, value));
+      return next;
+    });
+  }
+  function clearFilter(type: 'category' | 'tag') {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.delete(type);
+      return next;
+    });
+  }
+  function clearAllFilters() {
+    setParams(sort === 'oldest' ? { sort } : {});
   }
   useEffect(() => { document.title = 'Research catalogue · XR Women'; }, []);
   return <main id="main-content" className="container catalogue-main">
-    <div className="catalogue-heading"><div><h1 tabIndex={-1}>Research catalogue<span className="title-point">.</span></h1></div><p><span className="live-source"><span />Zotero connected</span>Latest library version {meta?.libraryVersion ?? '—'}</p></div>
+    <div className="catalogue-heading">
+      <h1 tabIndex={-1}>Research catalogue<span className="title-point">.</span></h1>
+      <p><span className="live-source"><span />Zotero connected</span>Latest library version {meta?.libraryVersion ?? '—'}</p>
+    </div>
     <SearchField value={query} onChange={updateQuery} onSubmit={() => updateQuery(query.trim())} />
-    {loading ? <LibraryState /> : error ? <LibraryState error={error} retry={retry} /> : <div className="catalogue-layout"><aside className={`filter-sidebar ${filtersOpen ? 'is-open' : ''}`} aria-label="Zotero collection filters">
-      <button className="filter-toggle" aria-expanded={filtersOpen} aria-controls="category-options" onClick={() => setFiltersOpen(!filtersOpen)}><Filter size={17} aria-hidden="true" />Collections{selected.length ? <span>{selected.length}</span> : null}<ArrowDown size={16} aria-hidden="true" /></button>
-      <div id="category-options" className="topic-options"><div className="filter-heading"><h2>Zotero collections</h2><Filter size={15} aria-hidden="true" /></div><p className="filter-help">Collections and item types update directly from Zotero. Multiple selections match all.</p>
-        {categories.length ? <div className="filter-options">{categories.map(category => <label key={category.name} className={selected.includes(category.name) ? 'selected' : ''}><input type="checkbox" checked={selected.includes(category.name)} onChange={() => toggleCategory(category.name)} /><span className="checkbox-visual" aria-hidden="true">{selected.includes(category.name) ? <Check size={12} strokeWidth={2.5} /> : null}</span><span>{category.name}</span><span className="topic-count">{findPapers(papers, query, [category.name]).length}</span></label>)}</div> : <p className="filter-empty">No Zotero Collections have been assigned yet. Item types are used as a temporary fallback.</p>}
-        {selected.length ? <button className="text-button clear-topics" onClick={() => setParams(previous => { const next = new URLSearchParams(previous); next.delete('category'); return next; })}>Clear collection filters<X size={14} aria-hidden="true" /></button> : null}
+    {loading ? <LibraryState /> : error ? <LibraryState error={error} retry={retry} /> : <div className="catalogue-layout"><aside className={`filter-sidebar ${filtersOpen ? 'is-open' : ''}`} aria-label="Zotero filters">
+      <button className="filter-toggle" aria-expanded={filtersOpen} aria-controls="catalogue-filters" onClick={() => setFiltersOpen(!filtersOpen)}><Filter size={17} aria-hidden="true" />Filters{selectionCount ? <span>{selectionCount}</span> : null}<ArrowDown size={16} aria-hidden="true" /></button>
+      <div id="catalogue-filters" className="topic-options">
+        <p className="filter-help">Papers must match every selected collection and tag.</p>
+        <section aria-labelledby="collection-filter-heading">
+          <div className="filter-heading"><h2 id="collection-filter-heading">Collections</h2></div>
+          {categories.length ? <FilterOptions options={categories.map(({ name }) => ({ name, count: categoryCounts.get(normalize(name)) ?? 0 }))} selected={selected} onToggle={name => toggleFilter('category', name)} /> : <p className="filter-empty">No Zotero Collections have been assigned yet. Item types are used as a temporary fallback.</p>}
+          {selected.length ? <button className="text-button clear-topics" onClick={() => clearFilter('category')}>Clear collection filters<X size={14} aria-hidden="true" /></button> : null}
+        </section>
+        <section className="tag-filters" aria-labelledby="tag-filter-heading">
+          <div className="filter-heading"><h2 id="tag-filter-heading">Tags</h2></div>
+          {tags.length ? <>
+            <input type="search" className="tag-search" aria-label="Find a Zotero tag" placeholder="Find a tag" value={tagQuery} onChange={event => setTagQuery(event.target.value)} />
+            {visibleTags.length ? <div className="tag-options">
+              <FilterOptions options={visibleTags.map(({ name }) => ({ name, count: tagCounts.get(normalize(name)) ?? 0 }))} selected={selectedTags} onToggle={name => toggleFilter('tag', name)} />
+            </div> : <p className="filter-empty" role="status">No matching tags.</p>}
+          </> : <p className="filter-empty">No Zotero tags have been added yet.</p>}
+          {selectedTags.length ? <button className="text-button clear-topics" onClick={() => clearFilter('tag')}>Clear tag filters<X size={14} aria-hidden="true" /></button> : null}
+        </section>
         <div className="sidebar-note"><BookOpen size={20} strokeWidth={1.3} aria-hidden="true" /><p>Connected to Zotero.<br />Search explores the {papers.length} live papers in this catalogue.</p></div>
       </div>
     </aside>
-    <section className="results" aria-labelledby="results-heading"><div className="results-toolbar"><h2 id="results-heading" role="status" aria-live="polite" aria-atomic="true">{results.length} {results.length === 1 ? 'paper' : 'papers'}<span>{query || selected.length ? ' found' : ' in the live collection'}</span></h2><label className="sort-label">Sort by<select aria-label="Sort papers by publication year" value={sort} onChange={event => setParams(previous => { const next = new URLSearchParams(previous); event.target.value === 'oldest' ? next.set('sort', 'oldest') : next.delete('sort'); return next; })}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label></div>
-      {query || selected.length ? <div className="active-filters"><span>Showing</span>{query ? <button onClick={() => updateQuery('')} aria-label={`Remove search ${query}`}>“{query}”<X size={13} aria-hidden="true" /></button> : null}{selected.map(name => <button key={name} onClick={() => toggleCategory(name)} aria-label={`Remove ${name} filter`}>{name}<X size={13} aria-hidden="true" /></button>)}<button className="clear-all" onClick={() => setParams(sort === 'oldest' ? { sort } : {})}>Clear all</button></div> : null}
-      {results.length ? <ol className="paper-results">{results.map(paper => <PaperResult key={paper.id} paper={paper} returnTo={returnTo} />)}</ol> : <div className="empty-state"><Search size={30} strokeWidth={1.2} aria-hidden="true" /><h3>No matching papers</h3><p>The live Zotero collection has no papers matching this search. Try an author, title, or broader term.</p><button className="button primary" onClick={() => setParams({})}>Clear search and filters<ArrowRight size={17} aria-hidden="true" /></button></div>}
+    <section className="results" aria-labelledby="results-heading"><div className="results-toolbar"><h2 id="results-heading" role="status" aria-live="polite" aria-atomic="true">{results.length} {results.length === 1 ? 'paper' : 'papers'}<span>{hasFilters ? ' found' : ' in the live collection'}</span></h2><label className="sort-label">Sort by<select aria-label="Sort papers by publication year" value={sort} onChange={event => setParams(previous => { const next = new URLSearchParams(previous); event.target.value === 'oldest' ? next.set('sort', 'oldest') : next.delete('sort'); return next; })}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label></div>
+      {hasFilters ? <div className="active-filters"><span>Showing</span>
+        {query ? <button onClick={() => updateQuery('')} aria-label={`Remove search ${query}`}>“{query}”<X size={13} aria-hidden="true" /></button> : null}
+        {selected.map(name => <button key={name} onClick={() => toggleFilter('category', name)} aria-label={`Remove ${name} collection filter`}>{name}<X size={13} aria-hidden="true" /></button>)}
+        {selectedTags.map(name => <button key={name} onClick={() => toggleFilter('tag', name)} aria-label={`Remove ${name} tag filter`}>{name}<X size={13} aria-hidden="true" /></button>)}
+        <button className="clear-all" onClick={clearAllFilters}>Clear all</button>
+      </div> : null}
+      {results.length ? <ol className="paper-results">{results.map(paper => <PaperResult key={paper.id} paper={paper} returnTo={returnTo} />)}</ol> : <div className="empty-state"><Search size={30} strokeWidth={1.2} aria-hidden="true" /><h3>No matching papers</h3><p>Try a different search term or remove a filter.</p><button className="button primary" onClick={clearAllFilters}>Clear search and filters<ArrowRight size={17} aria-hidden="true" /></button></div>}
       {results.length ? <div className="results-end"><span />Live data from Zotero · You’ve reached the end<span /></div> : null}
     </section></div>}
   </main>;
@@ -125,24 +195,24 @@ function PaperResult({ paper, returnTo }: { paper: Paper; returnTo: string }) {
 
 function PaperDetail() {
   const { id } = useParams();
-  const { papers, loading, error, retry } = useLibrary();
+  const { papers, loading, error, retry, meta } = useLibrary();
   const paper = papers.find(item => item.id === id);
-  const location = useLocation();
-  const rawReturn = (location.state as { returnTo?: string } | null)?.returnTo;
-  const returnTo = rawReturn && /^\/papers(?:\?|$)/.test(rawReturn) ? rawReturn : '/papers';
+  const { state } = useLocation();
+  const previousResults = (state as { returnTo?: string } | null)?.returnTo;
+  const returnTo = previousResults && /^\/papers(?:\?|$)/.test(previousResults) ? previousResults : '/papers';
   useEffect(() => { document.title = paper ? `${paper.title} · XR Women` : loading ? 'Loading paper · XR Women' : 'Paper not found · XR Women'; }, [paper, loading]);
   if (loading) return <main id="main-content" className="container detail-main"><Link to={returnTo} className="back-link"><ArrowLeft size={16} aria-hidden="true" />Back to catalogue</Link><LibraryState /></main>;
   if (error) return <main id="main-content" className="container detail-main"><Link to={returnTo} className="back-link"><ArrowLeft size={16} aria-hidden="true" />Back to catalogue</Link><LibraryState error={error} retry={retry} /></main>;
   if (!paper) return <NotFound paper />;
-  const keywords = paperKeywords(paper);
+  const keywords = paperTags(paper);
   const categories = paperCategories(paper);
   return <main id="main-content" className="container detail-main"><Link to={returnTo} className="back-link"><ArrowLeft size={16} aria-hidden="true" />Back to search results</Link>
     <div className="detail-layout"><article className="paper-article"><header className="paper-heading"><h1 tabIndex={-1}>{paper.title}</h1><p className="detail-authors">{paper.authorsText}</p><div className="detail-category"><span className="paper-year">{paper.year || 'Date unavailable'}</span><span className="category-dot" />{paper.mainCategory}</div></header>
       <section className="abstract-section" aria-labelledby="abstract-heading"><h2 id="abstract-heading">Abstract</h2><div className="abstract-text">{paper.abstract ? paper.abstract.replace(/\u00ad\s*\n\s*/g, '').split(/\n(?=(?:Introduction|Methods|Results|Discussion):)/).map((paragraph, index) => <p key={index}>{paragraph}</p>) : <p className="metadata-pending">No abstract is available in Zotero yet.</p>}</div></section>
-      <section className="keywords-section" aria-labelledby="keywords-heading"><h2 id="keywords-heading">Collections & tags</h2><h3>{paper.categories?.length ? 'Zotero collections' : 'Zotero item type'}</h3><div className="keyword-list detail-keywords">{categories.map(category => <Link to={`/papers?category=${encodeURIComponent(category)}`} key={category}>{category}<ArrowUpRight size={12} aria-hidden="true" /></Link>)}</div><h3>Zotero tags</h3>{keywords.length ? <div className="keyword-list detail-keywords">{keywords.map(keyword => <Link to={`/papers?q=${encodeURIComponent(keyword)}`} key={keyword}>{keyword}<ArrowUpRight size={12} aria-hidden="true" /></Link>)}</div> : <p className="original-keywords">No tags have been added to this Zotero item.</p>}</section>
+      <section className="keywords-section" aria-labelledby="keywords-heading"><h2 id="keywords-heading">Collections & tags</h2><h3>{paper.categories?.length ? 'Collections' : 'Zotero item type'}</h3><div className="keyword-list detail-keywords">{categories.map(category => <Link to={`/papers?category=${encodeURIComponent(category)}`} key={category}>{category}<ArrowUpRight size={12} aria-hidden="true" /></Link>)}</div><h3>Tags</h3>{keywords.length ? <div className="keyword-list detail-keywords">{keywords.map(keyword => <Link to={`/papers?tag=${encodeURIComponent(keyword)}`} key={keyword}>{keyword}<ArrowUpRight size={12} aria-hidden="true" /></Link>)}</div> : <p className="original-keywords">No tags have been added to this Zotero item.</p>}</section>
       <section className="source-section" aria-labelledby="source-heading"><h2 id="source-heading">Original publication</h2>{paper.sourceUrl ? <a href={paper.sourceUrl} target="_blank" rel="noopener noreferrer">{paper.sourceUrl.replace('https://doi.org/', 'doi: ')}<ArrowUpRight size={16} aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span></a> : <p className="metadata-pending">No publication URL is available.</p>}{Object.entries(paper.sourceMetadata).map(([key, value]) => <p key={key} className="source-note">{key}: {value}</p>)}</section>
     </article><aside className="detail-aside"><div className="publication-card"><span className="eyebrow">Read the research</span><BookOpen size={23} strokeWidth={1.3} aria-hidden="true" /><p>Continue to the original publication or Zotero record.</p>{paper.sourceUrl ? <a className="button primary" href={paper.sourceUrl} target="_blank" rel="noopener noreferrer">Open publication<ArrowUpRight size={17} aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span></a> : null}<span className="publication-note">Live Zotero record · {paper.year || 'No date'}</span></div><VirtualLocation paperId={paper.id} /><p className="catalogue-provenance">Part of a {papers.length}-paper live Zotero catalogue.<br />Metadata updates from the source group.</p></aside></div>
-    <RelatedResearch key={paper.id} paper={paper} papers={papers} returnTo={returnTo} />
+    <RelatedResearch key={paper.id} paper={paper} papers={papers} libraryVersion={meta?.libraryVersion ?? null} returnTo={returnTo} />
   </main>;
 }
 
@@ -158,7 +228,7 @@ function AboutProject() {
     {loading ? <LibraryState /> : error ? <LibraryState error={error} retry={retry} /> : <div className="about-layout"><article className="about-article">
       <section aria-labelledby="about-purpose"><h2 id="about-purpose">Research discovery, with context</h2><p>The XR Women Research Library is a digital catalogue and navigation companion to a virtual research library in FrameVR. Its Browse Papers collection now reads directly from the VR Library Museum Zotero group.</p></section>
       <section aria-labelledby="about-collection"><h2 id="about-collection">What’s in the collection</h2><p>The live collection currently contains {papers.length} research items. Titles, authors, dates, abstracts, publication links, Collections, and Tags follow the current Zotero records.</p><p>When collaborators update Zotero, visitors receive the latest metadata the next time the catalogue loads.</p></section>
-      <section aria-labelledby="about-connections"><h2 id="about-connections">Following research connections</h2><p>Related papers are connected by shared Zotero Tags, Collections, and broader topic mappings. They indicate subject similarity, rather than citations or evidence of influence.</p></section>
+      <section aria-labelledby="about-connections"><h2 id="about-connections">Following research connections</h2><p>The Related research section on a paper’s detail page shows citations identified by Semantic Scholar, semantic similarity, and similarity based on Zotero metadata. Citation arrows point from the citing paper to the cited paper.</p></section>
       <section aria-labelledby="about-virtual"><h2 id="about-virtual">From the catalogue to FrameVR</h2><p>Each paper has a dedicated space for its virtual-library placement. Verified world and paper-location links will appear as those locations are mapped.</p></section>
       <Link className="button primary" to="/papers">Explore the live collection<ArrowRight size={17} aria-hidden="true" /></Link>
     </article><aside className="about-note"><BookOpen size={25} strokeWidth={1.3} aria-hidden="true" /><p className="eyebrow">Project at a glance</p><dl><dt>Collection</dt><dd>{papers.length} Zotero research items</dd><dt>Source</dt><dd>VR Library Museum group</dd><dt>Virtual companion</dt><dd>FrameVR research library</dd><dt>Current stage</dt><dd>Live Zotero integration</dd></dl><Link className="text-button" to="/">Start with a search<ArrowRight size={15} aria-hidden="true" /></Link></aside></div>}

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { Paper } from './catalogue';
 
 const DEFAULT_API_URL = 'https://xr-women-zotero-api-abby.snugotter139.chatgpt.site/api/papers';
-const API_URL = import.meta.env.VITE_ZOTERO_API_URL || DEFAULT_API_URL;
+export const API_URL = import.meta.env.VITE_ZOTERO_API_URL || DEFAULT_API_URL;
 
 type LibraryMeta = {
   source: 'zotero';

@@ -38,12 +38,12 @@ For a matching local preview, run `npm run build:pages` followed by `npm run pre
 ## Pages and interactions
 
 - `/`: a full-screen cream search panel with dense animated hands, followed by a full-screen lavender About project panel. On fine-pointer devices where both panels fit, wheel gestures, Page Up/Down, Home/End, Space, and section links use the restored eased screen transition (up to 860ms). Touch and oversized content retain native scrolling; reduced motion disables the enhanced transition and supplies static artwork. The floating paper shortcuts were removed at the user's request; Zotero records and the catalogue remain intact. Catalogue-based subject links, pause/resume, connection/retry status, and the footer remain available.
-- `/papers`: live, accent-insensitive and case-insensitive search across titles, authors, abstracts, summaries, keywords, and categories; Zotero Collections or item-type filters; multiple selections match **all** filters; newest/oldest sorting; clear actions and no-results state.
-- `/papers/:id`: original metadata, source-preserved abstract, Zotero Collections and Tags, publication links, related research in an interactive network or list, and FrameVR location information. The removed At a glance panel and visible paper numbering remain removed.
+- `/papers`: live, accent-insensitive and case-insensitive search across titles, authors, abstracts, summaries, keywords, and categories. Visitors can combine Zotero Collection (or item type) and Tag filters. Multiple selections require **all** selected filters to match. Results support newest/oldest sorting, clear actions, and a no-results state.
+- `/papers/:id`: original metadata, source-preserved abstract, Zotero Collections and Tags, publication links, related research, and FrameVR location information. In Related research, hover over or focus a card to read its full title and abstract. Drag the canvas to pan, drag cards to move them, and pinch or use the zoom and fit controls. With the canvas focused, use the arrow keys to pan, plus and minus to zoom, and zero to fit. Switch to List for text descriptions of each connection. The section uses catalogue metadata when the network is unavailable.
 - `/search` is an alias for the catalogue, matching the design reference's older route.
 - `/about`: an internal project introduction, linked from the homepage About second screen. The global navigation's **About project** item was removed at the user's request. The page explains the collection, topic connections, and FrameVR placement without opening an external site.
 
-The URL stores search (`q`), repeated collection filters (`category`), and sorting (`sort=oldest`). Browser Back preserves these; the detail page's Back to search results link also preserves the originating view through related-paper navigation. A directly opened detail page returns to the full catalogue.
+The URL stores search (`q`), repeated collection filters (`category`), repeated Zotero tag filters (`tag`), and sorting (`sort=oldest`). Browser Back preserves these, and the detail page's Back to search results link preserves the originating view through related-paper navigation. Clicking a tag on a detail page opens the catalogue filtered by that tag. A directly opened detail page returns to the full catalogue.
 
 ## Live Zotero data
 
@@ -52,12 +52,14 @@ The catalogue now loads from the read-only XR Women Zotero API at runtime. The A
 To add or update a paper, edit the Zotero group rather than this repository. The website maps:
 
 - Zotero Collections to catalogue categories and filters;
-- Zotero Tags to searchable keywords and related-paper connections;
+- Zotero Tags to exact tag filters, searchable keywords, and related-paper connections;
 - Zotero creators, dates, abstracts, DOI/URL, and publication fields to paper details.
 
 When an item has no Collection, its Zotero item type is used as a temporary category. Empty Tags and abstracts are shown honestly as missing metadata. `src/data/papers.json` remains only as a legacy regression-test fixture and is not the production data source.
 
 `src/data/library.tsx` owns the runtime request, loading state, error recovery, and response normalization. `src/data/catalogue.ts` contains pure search, category, sorting, and relationship functions. Set `VITE_ZOTERO_API_URL` only when testing another compatible backend.
+
+The related-paper network uses the configured Zotero API's `/api/graph` endpoint (the companion to `/api/papers`). The frontend matches graph records to the active catalogue using Zotero keys and displays only connections between matched papers.
 
 ## Configure verified FrameVR locations
 
@@ -80,7 +82,7 @@ Semantic landmarks, a skip link, form labels, visible keyboard focus, checkbox a
 
 ## Scope and limits
 
-This is a live Zotero-backed catalogue with no accounts, uploads, or automated academic recommendations in the frontend. FrameVR destination URLs remain unconfigured until verified destinations are supplied. DOI resolver availability and publisher access can change. Tag, collection, and broader-topic connections are intentionally lightweight and do not establish scholarly relationships beyond their explained overlap.
+This is a live Zotero-backed catalogue with no accounts or uploads. FrameVR destination URLs remain unconfigured until verified destinations are supplied. DOI resolver availability and publisher access can change. Citation links depend on Semantic Scholar coverage. Similarity links reflect the semantic or metadata method shown in their labels.
 
 Local preview note (2026-11-12): the independent Zotero API currently permits the deployed website origin through CORS. A localhost browser therefore shows the existing retry state even though a direct read-only API check returns HTTP 200. This UI change does not alter the backend or its allowed origins.
 

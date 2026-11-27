@@ -1,48 +1,69 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, List, Network } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, List, Network } from 'lucide-react';
 import { relatedPapers, shortAuthors, type Paper } from '../data/catalogue';
+import { graphConnections } from '../data/researchGraph';
+import { useResearchGraph } from '../data/useResearchGraph';
+import NetworkCanvas, { type CanvasEdge } from './NetworkCanvas';
 
-type Props = { paper: Paper; papers: Paper[]; returnTo: string };
+type Props = { paper: Paper; papers: Paper[]; libraryVersion: string | null; returnTo: string };
 
-export default function RelatedResearch({ paper, papers, returnTo }: Props) {
+export default function RelatedResearch({ paper, papers, libraryVersion, returnTo }: Props) {
   const [view, setView] = useState<'network' | 'list'>('network');
-  const connections = relatedPapers(papers, paper);
-  const networkConnections = connections.slice(0, 5);
-  const positions = networkConnections.length <= 2
-    ? [{ x: 20, y: 50 }, { x: 80, y: 50 }]
-    : [{ x: 17, y: 20 }, { x: 83, y: 20 }, { x: 17, y: 80 }, { x: 83, y: 80 }, { x: 50, y: 94 }];
+  const listToggle = useRef<HTMLButtonElement>(null);
+  const { graph, loading, error, retry } = useResearchGraph(papers, libraryVersion);
+  const focusId = graph?.nodesByPaper.get(paper.id) ?? paper.id;
+  const inGraph = graph?.nodesByPaper.has(paper.id);
+  const connections = useMemo(() => loading ? [] : graph && inGraph
+    ? graphConnections(graph, paper)
+    : relatedPapers(papers, paper).map(({ paper: other, sharedKeywords, sharedTopics, sharedCategories }) => ({
+      paper: other,
+      type: 'metadata_similarity' as const,
+      labels: sharedKeywords.length ? sharedKeywords : sharedCategories.length ? sharedCategories : sharedTopics.map(topic => topic.label),
+    })), [graph, inGraph, loading, paper, papers]);
+  const { cards, edges } = useMemo(() => {
+    const neighbors = connections.slice(0, 5).map(({ paper: other, type, labels }) => ({
+      id: graph?.nodesByPaper.get(other.id) ?? other.id,
+      title: other.title,
+      abstract: other.abstract,
+      byline: `${shortAuthors(other)}${other.year ? ` · ${other.year}` : ''}`,
+      href: `/papers/${other.id}`,
+      description: labels.join('. '),
+      type,
+    }));
+    const neighborIds = new Set(neighbors.map(neighbor => neighbor.id));
+    const edges: CanvasEdge[] = graph && inGraph
+      ? graph.edges.filter(({ source, target }) => (source === focusId && neighborIds.has(target)) || (target === focusId && neighborIds.has(source)))
+      : neighbors.map(({ id, type }) => ({ id, source: focusId, target: id, type }));
+    return {
+      cards: [{ id: focusId, title: paper.title, abstract: paper.abstract, byline: 'Selected paper' }, ...neighbors],
+      edges,
+    };
+  }, [connections, focusId, graph, inGraph, paper.title, paper.abstract]);
   return <section className="related-section" aria-labelledby="related-heading">
     <div className="section-title-row"><div><h2 id="related-heading">Related research</h2></div>
       {connections.length ? <div className="view-switch" role="group" aria-label="Related research view">
         <button aria-pressed={view === 'network'} onClick={() => setView('network')}><Network size={16} aria-hidden="true" /><span>Network</span></button>
-        <button aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={16} aria-hidden="true" /><span>List</span></button>
+        <button ref={listToggle} aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={16} aria-hidden="true" /><span>List</span></button>
       </div> : null}
     </div>
-    <p className="section-intro">Connected through shared Zotero tags, collections, and broader topics. These connections show subject similarity, not citations.</p>
-    {connections.length === 0 ? <p className="quiet-panel">No tag or collection connections are available in Zotero yet.</p> : <>
+    <p className="section-intro">
+      {inGraph ? 'Explore citations and similarities to other papers in the library.'
+        : loading ? 'Checking the library research network.'
+        : error ? 'The research network is unavailable. Showing related papers based on shared catalogue metadata.'
+        : 'This paper has no network record yet. Related papers are based on shared catalogue metadata.'}
+    </p>
+    {error ? <button className="text-button" onClick={retry}>Retry network</button> : null}
+    {loading ? <p className="quiet-panel" role="status">Loading research connections…</p> :
+      connections.length === 0 ? <p className="quiet-panel">No connections to other papers are available yet.</p> : <>
       {view === 'network' ? <div className="network-panel">
-        <div className="network-graph" aria-label={`Research network for ${shortAuthors(paper)}, ${paper.year || 'date unavailable'}`}>
-          <svg className="network-edges" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            {networkConnections.map((connection, i) => <line key={connection.paper.id} x1="50" y1="45" x2={positions[i].x} y2={positions[i].y} />)}
-          </svg>
-          <div className="network-current" style={{ left: '50%', top: '45%' }}><span className="node-dot" /><span className="node-label">Selected paper</span><strong>{shortAuthors(paper)}</strong><span>{paper.year || 'Date unavailable'}</span></div>
-          {networkConnections.map((connection, i) => {
-            const connectionLabel = connection.sharedKeywords[0] ?? connection.sharedCategories[0] ?? connection.sharedTopics[0]?.label;
-            return <Link className="network-node" title={connection.paper.title} key={connection.paper.id} to={`/papers/${connection.paper.id}`} state={{ returnTo }} style={{ left: `${positions[i].x}%`, top: `${positions[i].y}%` }} aria-label={`${connection.paper.title}. Shared connection: ${connectionLabel}`}>
-              <span className="node-label">{connection.paper.year || 'No date'}<ArrowUpRight size={13} aria-hidden="true" /></span><strong>{shortAuthors(connection.paper)}</strong><span className="node-topic">{connectionLabel}</span>
-            </Link>;
-          })}
-        </div>
-        <div className="network-caption"><span className="legend-dot" /> Current paper <span className="legend-line" /> Shared Zotero metadata <button className="text-button" onClick={() => setView('list')}>{connections.length > 5 ? `Read all ${connections.length} connections` : 'Read connections as a list'} <ArrowRightSmall /></button></div>
+        <NetworkCanvas cards={cards} edges={edges} focusId={focusId} returnTo={returnTo} label={`Research network for ${paper.title}`} />
+        <div className="network-caption"><span className="legend-dot" /> Current paper <button className="text-button" onClick={() => { listToggle.current?.focus(); setView('list'); }}>{connections.length > 5 ? `Read all ${connections.length} connections` : 'Read connections as a list'} <ArrowRight size={15} aria-hidden="true" /></button></div>
       </div> : <ol className="related-list">
-        {connections.map(({ paper: other, sharedKeywords, sharedTopics, sharedCategories }) => {
-          const labels = sharedKeywords.length ? sharedKeywords : sharedCategories.length ? sharedCategories : sharedTopics.map(topic => topic.label);
-          return <li key={other.id}><Link to={`/papers/${other.id}`} state={{ returnTo }}><div className="related-meta">{shortAuthors(other)} · {other.year || 'No date'}<ArrowUpRight size={17} aria-hidden="true" /></div><h3>{other.title}</h3><p><span>Shared metadata: </span>{labels.join(' · ')}</p></Link></li>;
-        })}
+        {connections.map(({ paper: other, labels }) =>
+          <li key={other.id}><Link to={`/papers/${other.id}`} state={{ returnTo }}><div className="related-meta">{shortAuthors(other)} · {other.year || 'No date'}<ArrowUpRight size={17} aria-hidden="true" /></div><h3>{other.title}</h3><p>{!inGraph ? <span>Shared metadata: </span> : null}{labels.join(' · ')}</p></Link></li>,
+        )}
       </ol>}
     </>}
   </section>;
 }
-
-function ArrowRightSmall() { return <span aria-hidden="true">→</span>; }

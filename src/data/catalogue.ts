@@ -40,6 +40,10 @@ export function paperKeywords(paper: Paper) {
   return paper.keywords?.length ? paper.keywords : paper.standardizedKeywords;
 }
 
+export function paperTags(paper: Paper) {
+  return (paper.keywords ?? []).map(tag => tag.trim()).filter(Boolean);
+}
+
 export function paperCategories(paper: Paper) {
   return paper.categories?.length ? paper.categories : [paper.mainCategory].filter(Boolean);
 }
@@ -56,14 +60,34 @@ export function categoryOptions(papers: Paper[]) {
   return [...counts.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
+export function tagOptions(papers: Paper[]) {
+  const counts = new Map<string, { name: string; count: number }>();
+  for (const paper of papers) {
+    const seen = new Set<string>();
+    for (const name of paperTags(paper)) {
+      const key = normalize(name);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const current = counts.get(key);
+      counts.set(key, { name: current?.name ?? name, count: (current?.count ?? 0) + 1 });
+    }
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
 function paperTopics(paper: Paper) {
   const keywords = new Set(paperKeywords(paper).map(normalize));
   return broaderTopics.filter(topic => topic.keywords.some(keyword => keywords.has(normalize(keyword))));
 }
 
-export function findPapers(papers: Paper[], query = '', selectedCategories: string[] = [], sort: SortOrder = 'newest') {
+export function findPapers(papers: Paper[], query = '', selectedCategories: string[] = [], sort: SortOrder = 'newest', selectedTags: string[] = []) {
   const words = normalize(query).split(' ').filter(Boolean);
+  const tagFilters = selectedTags.map(normalize).filter(Boolean);
   return papers.filter(paper => {
+    if (tagFilters.length) {
+      const tagKeys = new Set(paperTags(paper).map(normalize));
+      if (!tagFilters.every(tag => tagKeys.has(tag))) return false;
+    }
     const categories = paperCategories(paper);
     const categoryKeys = new Set(categories.map(normalize));
     const haystack = normalize([paper.title, paper.authorsText, ...paper.authors, paper.abstract, paper.shortSummary, ...paperKeywords(paper), ...paper.originalKeywords, ...categories, paper.mainCategory].join(' '));
