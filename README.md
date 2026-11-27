@@ -80,6 +80,10 @@ The November 2026 redesign follows the supplied Tour Kyrgyzstan and Sedlecký Ka
 
 Semantic landmarks, a skip link, form labels, visible keyboard focus, checkbox and pressed states, result-count announcements, route focus management, reduced-motion support, and a list alternative to the network are included. External links open a new tab and announce that behavior. Mobile filters expand from a labelled control.
 
+## Cursor trail — 2026-11-26
+
+`src/components/CursorTrail.tsx` draws a sparse trail of small purple marks behind a mouse or pen. `src/components/glyphTrail.ts` drops a mark on a 7px grid about every 26px of travel, with a slight offset from the path, and each mark decays from a solid square to a smaller square, a diamond, a cross, and a dot within about 0.8 seconds. The look follows the user’s screen recording of a portfolio site’s cursor; it is an original implementation in `--color-primary` and does not copy that site’s code or brand. The trail ignores pointer events, is off for touch-only devices, reduced motion, forced colours, and print, and stops animating once the last mark expires or the tab is hidden.
+
 ## Scope and limits
 
 This is a live Zotero-backed catalogue with no accounts or uploads. FrameVR destination URLs remain unconfigured until verified destinations are supplied. DOI resolver availability and publisher access can change. Citation links depend on Semantic Scholar coverage. Similarity links reflect the semantic or metadata method shown in their labels.

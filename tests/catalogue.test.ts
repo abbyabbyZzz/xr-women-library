@@ -5,6 +5,7 @@ import { categoryOptions, findPapers, relatedPapers, tagOptions, type Paper } fr
 import { graphConnections, graphEndpoint, matchResearchGraph, readResearchGraph } from '../src/data/researchGraph';
 import { accumulatePanLag, cardHeight, cardWidth, createNetworkLayout, easeNetworkOffset, fitNetwork, limitNetworkOffset, panCardOffset, panDamping, zoomNetwork } from '../src/components/networkPhysics';
 import { locationForPaper, verifiedFrameUrl } from '../src/data/locations';
+import { GlyphTrail, markStage, TRAIL_CONFIG } from '../src/components/glyphTrail';
 
 const papers = fixture as Paper[];
 
@@ -180,4 +181,27 @@ test('panning gives each card a slight independent offset that returns to rest',
   const fastPan = accumulatePanLag(lag, 100, 0);
   assert.equal(fastPan.x, 18);
   assert.equal(easeNetworkOffset(fastPan, rest, 660, panDamping), rest);
+});
+
+test('the cursor trail drops sparse grid marks that decay through glyphs and expire', () => {
+  let seed = 0.37;
+  const trail = new GlyphTrail(() => (seed = (seed * 9301 + 49297) % 233280 / 233280));
+  trail.move(100, 100, 0);
+  assert.equal(trail.marks.length, 0);
+  trail.move(100 + TRAIL_CONFIG.spacing * 4, 100, 10);
+  assert.ok(trail.marks.length >= 4 && trail.marks.length <= 8, `got ${trail.marks.length} marks`);
+  for (const mark of trail.marks) {
+    assert.equal(mark.x % TRAIL_CONFIG.cell, 0);
+    assert.equal(mark.y % TRAIL_CONFIG.cell, 0);
+    assert.ok(Math.abs(mark.y - 100) <= TRAIL_CONFIG.cell * (TRAIL_CONFIG.jitterCells + 2));
+  }
+  const mark = trail.marks[0];
+  const glyphs = [0, 0.3, 0.5, 0.7, 0.9].map(life => markStage(mark, mark.born + life * TRAIL_CONFIG.lifetime)?.glyph);
+  assert.deepEqual(glyphs, ['square', 'small-square', 'diamond', 'cross', 'dot']);
+  assert.equal(markStage(mark, mark.born + TRAIL_CONFIG.lifetime), null);
+  assert.equal(trail.prune(10 + TRAIL_CONFIG.lifetime), false);
+  trail.release();
+  trail.move(900, 900, 2000);
+  trail.move(100, 100, 2010);
+  assert.equal(trail.marks.length, 0, 'a large jump should not draw marks across the page');
 });

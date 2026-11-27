@@ -5,6 +5,7 @@ import SearchField from './components/SearchField';
 import RelatedResearch from './components/RelatedResearch';
 import VirtualLocation from './components/VirtualLocation';
 import ResearchField, { useReducedMotionPreference } from './components/ResearchField';
+import CursorTrail from './components/CursorTrail';
 import useHomeScroll from './components/useHomeScroll';
 import { categoryOptions, findPapers, normalize, paperCategories, paperKeywords, paperTags, tagOptions, type Paper, type SortOrder } from './data/catalogue';
 import { LibraryProvider, useLibrary } from './data/library';
@@ -237,5 +238,5 @@ function AboutProject() {
 
 export default function App() {
   const { pathname } = useLocation();
-  return <LibraryProvider><div className={`app-shell${pathname === '/' ? ' app-shell-home' : ''}`}><a className="skip-link" href="#main-content">Skip to content</a><Header /><RouteFocus /><Routes><Route path="/" element={<Home />} /><Route path="/papers" element={<Catalogue />} /><Route path="/search" element={<Catalogue />} /><Route path="/papers/:id" element={<PaperDetail />} /><Route path="/about" element={<AboutProject />} /><Route path="*" element={<NotFound />} /></Routes>{pathname === '/' ? null : <Footer />}</div></LibraryProvider>;
+  return <LibraryProvider><div className={`app-shell${pathname === '/' ? ' app-shell-home' : ''}`}><a className="skip-link" href="#main-content">Skip to content</a><Header /><RouteFocus /><Routes><Route path="/" element={<Home />} /><Route path="/papers" element={<Catalogue />} /><Route path="/search" element={<Catalogue />} /><Route path="/papers/:id" element={<PaperDetail />} /><Route path="/about" element={<AboutProject />} /><Route path="*" element={<NotFound />} /></Routes>{pathname === '/' ? null : <Footer />}<CursorTrail /></div></LibraryProvider>;
 }
